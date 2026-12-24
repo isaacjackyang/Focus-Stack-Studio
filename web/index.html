@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102a43" />
+    <title>Focus Stack Studio 焦點堆疊工作室</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="static/icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="static/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell" id="appShell">
+      <section class="preview-card">
+        <div class="preview-stage">
+          <img id="preview" class="preview-media is-visible" alt="相機即時預覽" />
+          <img
+            id="resultImage"
+            class="preview-media"
+            alt="完成的焦點堆疊照片"
+            role="button"
+            tabindex="-1"
+            aria-disabled="true"
+            aria-label="開啟完成圖檢查"
+            aria-controls="resultPreviewModal"
+          />
+          <div class="stage-overlay">
+            <span class="status-badge" id="statusBadge">正在啟動相機</span>
+            <span class="result-badge" id="resultBadge" hidden data-zh="完成品" data-en="Result">完成品</span>
+          </div>
+        </div>
+
+        <div class="controls-column">
+          <header class="workspace-header">
+            <div>
+              <p class="workspace-eyebrow">Focus Stack Studio</p>
+              <h1 class="workspace-title" data-zh="焦點堆疊拍攝" data-en="Focus Stacking Capture">焦點堆疊拍攝</h1>
+            </div>
+            <button id="languageToggleButton" class="language-toggle" type="button" aria-label="Switch interface to English">
+              EN
+            </button>
+          </header>
+
+          <section class="readiness-card" id="cameraReadinessCard" aria-live="polite">
+            <div class="readiness-marker" aria-hidden="true"></div>
+            <div class="readiness-copy">
+              <p class="readiness-label" data-zh="拍攝狀態" data-en="Capture status">拍攝狀態</p>
+              <p class="readiness-title" id="readinessTitle">正在連線相機…</p>
+              <p class="readiness-text" id="readinessText">正在讀取鏡頭與對焦能力。</p>
+              <div class="readiness-tags" aria-label="相機能力">
+                <span class="readiness-tag" id="platformCapabilityChip">平台偵測中</span>
+                <span class="readiness-tag" id="focusCapabilityChip">對焦能力偵測中</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="progress-card" id="progressCard" hidden aria-live="polite">
+            <div class="progress-head">
+              <p class="progress-title" data-zh="拍攝與合成進度" data-en="Capture and stacking progress">拍攝與合成進度</p>
+              <span id="progressPercentText" class="progress-percent">0%</span>
+            </div>
+            <div
+              id="progressTrack"
+              class="progress-track"
+              role="progressbar"
+              aria-label="拍攝與合成進度"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <div id="progressFill" class="progress-fill"></div>
+            </div>
+            <p id="progressCaption" class="progress-caption">準備開始拍攝</p>
+          </section>
+
+          <section class="error-card" id="errorCard" hidden aria-live="assertive" tabindex="-1">
+            <p class="error-title" data-zh="無法完成拍攝" data-en="Capture could not be completed">無法完成拍攝</p>
+            <p class="error-text" id="errorText"></p>
+          </section>
+
+          <div id="captureSetup" class="capture-setup">
+            <section class="camera-card" aria-labelledby="cameraSelectionTitle">
+              <div class="section-heading">
+                <div>
+                  <p class="section-kicker" data-zh="步驟 1" data-en="Step 1">步驟 1</p>
+                  <h2 id="cameraSelectionTitle" class="section-title" data-zh="選擇並確認鏡頭" data-en="Select and verify a lens">選擇並確認鏡頭</h2>
+                </div>
+                <button id="refreshCamerasButton" class="inline-button" type="button" data-zh="重新偵測" data-en="Refresh">
+                  重新偵測
+                </button>
+              </div>
+              <select id="cameraSelect" class="camera-select camera-select-wide" aria-label="鏡頭選擇"></select>
+              <p class="section-note" data-zh="整組拍攝會鎖定同一顆實體鏡頭；偵測到鏡頭切換會立即中止。" data-en="The entire sweep locks one physical camera and aborts immediately if the lens switches.">
+                整組拍攝會鎖定同一顆實體鏡頭；偵測到鏡頭切換會立即中止。
+              </p>
+            </section>
+
+            <section class="capture-action-card" aria-labelledby="captureActionTitle">
+              <div class="section-heading compact-heading">
+                <div>
+                  <p class="section-kicker" data-zh="步驟 2" data-en="Step 2">步驟 2</p>
+                  <h2 id="captureActionTitle" class="section-title" data-zh="開始掃描" data-en="Start the sweep">開始掃描</h2>
+                </div>
+              </div>
+              <div class="toolbar capture-toolbar" id="captureToolbar">
+                <button id="autoCaptureButton" class="action-button auto-capture-button primary-action" type="button" disabled>
+                  <span class="button-title" data-zh="全自動掃描" data-en="Full auto sweep">全自動掃描</span>
+                  <span class="button-subtitle" data-zh="自動判斷焦點範圍與張數" data-en="Find range and frame count automatically">自動判斷焦點範圍與張數</span>
+                </button>
+                <button id="captureButton" class="action-button capture-button" type="button" disabled>
+                  <span class="button-title" data-zh="依目前設定拍攝" data-en="Capture with current settings">依目前設定拍攝</span>
+                  <span class="button-subtitle" data-zh="使用下方自訂範圍" data-en="Use the custom range below">使用下方自訂範圍</span>
+                </button>
+              </div>
+            </section>
+
+            <details class="settings-disclosure" id="customSettingsDetails">
+              <summary class="settings-summary">
+                <span>
+                  <span class="settings-summary-title" data-zh="自訂掃焦與進階設定" data-en="Custom sweep and advanced settings">自訂掃焦與進階設定</span>
+                  <span class="settings-summary-subtitle" data-zh="焦距範圍、張數、合成與輸出" data-en="Focus range, frame count, stacking, and output">焦距範圍、張數、合成與輸出</span>
+                </span>
+              </summary>
+
+              <div class="settings-content">
+                <section class="focus-range-panel" aria-label="焦距範圍">
+                  <div class="precision-head">
+                    <p class="control-label" data-zh="焦距範圍" data-en="Focus range">焦距範圍</p>
+                    <output id="focusRangeValue" class="precision-value" for="focusStartSlider focusEndSlider">
+                      遠 15% 到近 85%
+                    </output>
+                  </div>
+                  <div id="focusRangeBar" class="focus-range-bar">
+                    <div class="focus-scale">
+                      <span data-zh="遠" data-en="Far">遠</span>
+                      <span data-zh="近" data-en="Near">近</span>
+                    </div>
+                    <div class="dual-range">
+                      <div class="dual-range-track"></div>
+                      <div class="dual-range-fill" id="focusRangeFill"></div>
+                      <input id="focusStartSlider" class="dual-range-input" type="range" min="0" max="100" step="1" value="15" aria-label="起始焦點" />
+                      <input id="focusEndSlider" class="dual-range-input" type="range" min="0" max="100" step="1" value="85" aria-label="結束焦點" />
+                    </div>
+                    <div class="focus-points">
+                      <span id="focusStartLabel">起始 15%</span>
+                      <span id="focusEndLabel">結束 85%</span>
+                    </div>
+                  </div>
+                  <p class="section-note" data-zh="拖曳任一控制點時會即時更新預覽，方便設定遠端 A 點與近端 B 點。" data-en="Dragging either handle updates the preview so you can place the far A point and near B point precisely.">
+                    拖曳任一控制點時會即時更新預覽，方便設定遠端 A 點與近端 B 點。
+                  </p>
+                </section>
+
+                <section class="control-panel" aria-label="進階拍攝設定">
+                  <div class="setting-row">
+                    <div>
+                      <p class="control-label" data-zh="拍照張數" data-en="Frame count">拍照張數</p>
+                      <p class="control-subtitle" data-zh="張數越多，細節越完整，但拍攝與合成時間也越長。" data-en="More frames improve coverage but increase capture and processing time.">
+                        張數越多，細節越完整，但拍攝與合成時間也越長。
+                      </p>
+                    </div>
+                    <output id="captureCountValue" class="precision-value" for="captureCountSlider">9 張</output>
+                  </div>
+                  <input id="captureCountSlider" class="precision-slider" type="range" min="1" max="80" step="1" value="9" aria-label="拍照張數" />
+
+                  <div class="setting-row mode-row">
+                    <div>
+                      <p class="control-label" data-zh="合成模式" data-en="Stacking mode">合成模式</p>
+                      <p class="control-subtitle" data-zh="模式 A 適合一般場景；模式 B 以最清晰區域為優先。" data-en="Mode A suits general scenes; Mode B prioritizes the sharpest region.">
+                        模式 A 適合一般場景；模式 B 以最清晰區域為優先。
+                      </p>
+                    </div>
+                    <select id="stackingModeSelect" class="camera-select setting-select" aria-label="合成模式">
+                      <option value="A" data-zh="模式 A｜平衡融合" data-en="Mode A | Balanced blend">模式 A｜平衡融合</option>
+                      <option value="B" data-zh="模式 B｜清晰切片" data-en="Mode B | Sharp cut fill">模式 B｜清晰切片</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row mode-row" id="rawOutputRow">
+                    <div>
+                      <p class="control-label" data-zh="儲存內容" data-en="Save output">儲存內容</p>
+                      <p class="control-subtitle" id="rawOutputCapabilityNote">依目前平台能力顯示可用選項。</p>
+                    </div>
+                    <select id="captureOutputSelect" class="camera-select setting-select" aria-label="儲存內容">
+                      <option value="stack-only" data-zh="只存合成結果" data-en="Stack only">只存合成結果</option>
+                      <option value="stack-and-raw" data-zh="合成結果 + Raw 連拍" data-en="Stack + raw burst">合成結果 + Raw 連拍</option>
+                    </select>
+                  </div>
+
+                  <div class="setting-row mode-row" id="stabilizationRow">
+                    <div>
+                      <p class="control-label" data-zh="防手震" data-en="Stabilization">防手震</p>
+                      <p class="control-subtitle" id="stabilizationCapabilityNote">依目前鏡頭能力顯示可用狀態。</p>
+                    </div>
+                    <label class="setting-checkbox" for="stabilizationEnabledCheckbox">
+                      <input id="stabilizationEnabledCheckbox" class="setting-checkbox-input" type="checkbox" />
+                      <span class="setting-checkbox-copy" data-zh="拍攝時啟用" data-en="Enable during capture">拍攝時啟用</span>
+                    </label>
+                  </div>
+                </section>
+              </div>
+            </details>
+          </div>
+
+          <section class="result-actions" id="resultActions" hidden aria-labelledby="resultActionsTitle">
+            <div>
+              <p class="section-kicker" data-zh="完成品" data-en="Result">完成品</p>
+              <h2 id="resultActionsTitle" class="section-title" data-zh="檢查後決定是否保留" data-en="Inspect and choose whether to keep it">檢查後決定是否保留</h2>
+            </div>
+            <p class="section-note" data-zh="點擊上方照片可放大檢查細節。" data-en="Tap the image above to inspect details at full size.">點擊上方照片可放大檢查細節。</p>
+            <div class="toolbar result-toolbar">
+              <button id="saveButton" class="action-button save-button" type="button" disabled>
+                <span class="button-title" data-zh="儲存完成圖" data-en="Save result">儲存完成圖</span>
+                <span class="button-subtitle" data-zh="保留這次合成" data-en="Keep this stack">保留這次合成</span>
+              </button>
+              <button id="discardButton" class="action-button discard-button" type="button" disabled>
+                <span class="button-title" data-zh="重新拍攝" data-en="Retake">重新拍攝</span>
+                <span class="button-subtitle" data-zh="放棄這張照片" data-en="Discard this result">放棄這張照片</span>
+              </button>
+            </div>
+          </section>
+
+          <details class="info-disclosure helper-disclosure">
+            <summary class="info-toggle" data-zh="本次拍攝摘要" data-en="Capture summary">本次拍攝摘要</summary>
+            <p class="helper-text" id="helperText">
+              系統會依平台連接桌面原生相機或 Android Camera2，並共用同一套焦點堆疊核心。
+            </p>
+          </details>
+
+          <section class="tip-card" aria-label="拍攝提示">
+            <details class="info-disclosure tip-disclosure">
+              <summary class="info-toggle tip-title" data-zh="拍攝提示" data-en="Shooting tips">拍攝提示</summary>
+              <p class="tip-text" data-zh="鏡頭與主體都要保持穩定。系統會等待鏡頭 stationary 並鎖定實體鏡頭、裁切、AE 與 AWB 後才開始每幀拍攝。" data-en="Keep the camera and subject stable. Each frame waits for a stationary lens after locking the physical camera, crop, AE, and AWB.">
+                鏡頭與主體都要保持穩定。系統會等待鏡頭 stationary 並鎖定實體鏡頭、裁切、AE 與 AWB 後才開始每幀拍攝。
+              </p>
+            </details>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <section id="resultPreviewModal" class="result-preview-modal" hidden aria-hidden="true">
+      <div id="resultPreviewDialog" class="result-preview-shell" role="dialog" aria-modal="true" aria-labelledby="resultPreviewTitle" tabindex="-1">
+        <div class="result-preview-head">
+          <div class="result-preview-copy">
+            <h2 id="resultPreviewTitle" class="result-preview-title" data-zh="完成品檢查" data-en="Result inspection">完成品檢查</h2>
+            <p class="result-preview-caption">
+              <span class="result-preview-caption-full" data-zh="拖曳移動，滾輪或雙指縮放；檢查完成後返回決定是否儲存。" data-en="Drag to pan and use the wheel or pinch to zoom, then return to decide whether to save.">拖曳移動，滾輪或雙指縮放；檢查完成後返回決定是否儲存。</span>
+              <span class="result-preview-caption-short" data-zh="拖曳或縮放檢查。" data-en="Pan or zoom to inspect.">拖曳或縮放檢查。</span>
+            </p>
+          </div>
+          <div class="result-preview-actions">
+            <span id="resultPreviewZoomValue" class="result-preview-zoom">100%</span>
+            <button id="resultZoomOutButton" class="result-preview-button" type="button" data-zh="縮小 −" data-en="Zoom out −">縮小 −</button>
+            <button id="resultZoomResetButton" class="result-preview-button" type="button" data-zh="重設" data-en="Reset">重設</button>
+            <button id="resultZoomInButton" class="result-preview-button" type="button" data-zh="放大 +" data-en="Zoom in +">放大 +</button>
+            <button id="closeResultPreviewButton" class="result-preview-button result-preview-button-primary" type="button" data-zh="返回" data-en="Back">返回</button>
+          </div>
+        </div>
+        <div id="resultPreviewViewport" class="result-preview-viewport">
+          <img id="resultPreviewImage" class="result-preview-image" alt="完成品放大預覽" draggable="false" />
+        </div>
+      </div>
+    </section>
+
+    <script src="static/camera-provider.js" defer></script>
+    <script src="static/app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "Focus Stack Studio",
+  "short_name": "FocusStack",
+  "description": "以 webcam 連拍並自動做 focus stacking 的可安裝式網頁工具。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#d9e2ec",
+  "theme_color": "#102a43",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "static/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

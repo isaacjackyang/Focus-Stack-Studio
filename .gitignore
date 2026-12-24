@@ -1,0 +1,28 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+
+# Android and IDE local files
+.gradle/
+.idea/
+build/
+local.properties
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Local captures and diagnostic output
+/diagnostics/
+/0327-TEST-01.jpg
+/0327-TEST-04.jpg
+/0722-CORE-REVIEW.jpg
+/diag.txt
+/test_results.txt
