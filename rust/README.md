@@ -1,5 +1,7 @@
 # Focus Stack Studio（Rust 原生版）
 
+[繁體中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 把同一個主體、不同對焦位置的一組照片，合成一張從前到後都清楚的照片。單一 exe，不需要 Python、OpenCV 或瀏覽器。
 
 ## 啟動

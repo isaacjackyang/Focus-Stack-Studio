@@ -1,5 +1,7 @@
 # Focus Stack Studio
 
+[繁體中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 這是一個用 Python + HTML 做的 Focus Stacking 原型，目前已經改成：
 
 - Python 桌面原生相機控制 USB webcam
@@ -108,7 +110,7 @@ Python 桌面版與上傳圖片共用同一個 stacker，實作在 [focus_stacki
    - 局部 flow 會先轉成平滑 mesh，再以該幀焦距和連續深度的一致性控制套用範圍，避免把前景的位移補償硬套到背景。
    - 合成後只對亮度做 2 次保守的 Richardson-Lucy PSF 反卷積。PSF 強度依深度梯度改變，高不確定區降低反卷積權重，色度不動，以減少彩色光暈與噪點放大。
 
-Android 與桌面仍由同一份 [focus_stacking.py](/C:/Users/USER/Focus%20Stacking/focus_stacking.py) 執行以上核心。Android 只把全解析度階段改成 memmap + halo tile 串流，沒有另一套降級算法。
+Android 與桌面仍由同一份 [focus_stacking.py](focus_stacking.py) 執行以上核心。Android 只把全解析度階段改成 memmap + halo tile 串流，沒有另一套降級算法。
 
 ## 模式 A / Balanced Blend
 
@@ -309,15 +311,15 @@ Android 與桌面仍由同一份 [focus_stacking.py](/C:/Users/USER/Focus%20Stac
 
 ## 目前架構
 
-- [focus_stacking.py](/C:/Users/USER/Focus%20Stacking/focus_stacking.py)
+- [focus_stacking.py](focus_stacking.py)
   共用的 stacking 核心
-- [camera_adapters/desktop.py](/C:/Users/USER/Focus%20Stacking/camera_adapters/desktop.py)
+- [camera_adapters/desktop.py](camera_adapters/desktop.py)
   桌面原生 USB webcam 相機控制
-- [camera_adapters/android.py](/C:/Users/USER/Focus%20Stacking/camera_adapters/android.py)
+- [camera_adapters/android.py](camera_adapters/android.py)
   Android 相機 backend 骨架
-- [web/camera-provider.js](/C:/Users/USER/Focus%20Stacking/web/camera-provider.js)
+- [web/camera-provider.js](web/camera-provider.js)
   前端的 platform provider 抽象層
-- [platforms/android/BRIDGE_CONTRACT.md](/C:/Users/USER/Focus%20Stacking/platforms/android/BRIDGE_CONTRACT.md)
+- [platforms/android/BRIDGE_CONTRACT.md](platforms/android/BRIDGE_CONTRACT.md)
   Android 相機列表、鏡頭切換與 bridge 資料契約
 
 ## USB webcam 焦距設定
@@ -360,7 +362,7 @@ Android App 已經可以直接拍攝並在手機本機完成全解析度堆疊�
 - 首輪拍攝後會找出對焦間隔太寬的位置，最多補拍 4 張
 - 進度會依對齊、對焦分布與融合持續更新
 
-Android 專案說明可看 [platforms/android-app/README.md](/C:/Users/USER/Focus%20Stacking/platforms/android-app/README.md)。
+Android 專案說明可看 [platforms/android-app/README.md](platforms/android-app/README.md)。
 
 ## 限制
 
