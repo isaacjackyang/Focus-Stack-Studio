@@ -111,9 +111,12 @@ The shared frontend now supports both the raw payload form and the wrapped resul
 {
   "captureCount": 9,
   "startFocusRatio": 0.15,
-  "endFocusRatio": 0.85
+  "endFocusRatio": 0.85,
+  "stackSource": "jpeg"
 }
 ```
+
+- `stackSource`（可省略）：`"jpeg"` 或 `"dng"`，預設 `"jpeg"`。只有鏡頭能力中的 `dngStack` 為 `true` 時才可選 `"dng"`；DNG 無法使用時原生層會退回 JPEG。
 
 輸出：
 
@@ -131,7 +134,7 @@ The shared frontend now supports both the raw payload form and the wrapped resul
 ```
 
 - 由 Android 原生層負責完成焦距掃描與拍照
-- 合成可沿用目前 Python stacking 核心，或換成原生/混合方案
+- 合成由 Rust 核心完成（`rust/android`），前端契約不變
 
 ## 實作建議
 

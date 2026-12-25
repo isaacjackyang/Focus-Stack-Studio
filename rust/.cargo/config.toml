@@ -1,0 +1,4 @@
+# Put the C runtime into the programs: they then also start on computers without the
+# Visual C++ Redistributable, so a single exe can be handed on.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

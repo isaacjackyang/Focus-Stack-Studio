@@ -1,0 +1,12 @@
+[package]
+name = "focus-stack-android"
+version = "0.1.0"
+edition = "2024"
+description = "The stacking of Focus Stack Studio as a library for the Android app"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+focus-stack-studio = { path = "..", default-features = false }
+jni = { version = "0.21", default-features = false }

@@ -1,0 +1,31 @@
+package com.focusstack.studio.camera
+
+/** What the camera reported about a captured frame. */
+data class CapturedFrameMetadata(
+    val logicalCameraId: String,
+    val physicalCameraId: String,
+    val requestedFocusDiopters: Float,
+    val actualFocusDiopters: Float,
+    val focalLengthMm: Float,
+    val zoomRatio: Float,
+    val cropRegion: android.graphics.Rect,
+    val intrinsicCalibration: FloatArray?,
+    val distortion: FloatArray?,
+    val poseRotation: FloatArray?,
+    val poseTranslation: FloatArray?,
+    val activeArray: android.graphics.Rect?,
+    val preCorrectionActiveArray: android.graphics.Rect?,
+    val distortionCorrectionMode: Int?,
+    val focusDistanceCalibration: Int?,
+    val lensState: Int,
+    val exposureTimeNs: Long,
+    val sensitivityIso: Int,
+    val aeLocked: Boolean,
+    val aeState: Int?,
+    val awbMode: Int,
+    val awbLocked: Boolean,
+    val awbState: Int,
+    val awbGains: FloatArray?,
+    val sensorTimestampNs: Long,
+    val jpegOrientationDegrees: Int,
+)

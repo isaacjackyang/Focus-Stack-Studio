@@ -4,11 +4,18 @@
 
 ## 先決條件
 
-你至少要有下面三樣：
+你至少要有下面幾樣：
 
 1. `JDK 17`
-2. `Android SDK`
+2. `Android SDK`，含 `NDK 29.0.14206865`（版本寫在 `app/build.gradle.kts` 的 `ndkVersion`）
 3. `Gradle`
+4. `Rust` 1.94 以上，以及手機的編譯目標：
+
+```powershell
+rustup target add aarch64-linux-android
+```
+
+不再需要 Python。`assembleDebug` 會自動編譯 `rust/android` 並放進 APK。
 
 目前這個專案還沒有 `gradlew.bat`，所以第一次建置前，必須先有系統層級的 `gradle` 可用，或用 Android Studio 幫你產生 wrapper。
 
@@ -115,6 +122,14 @@ gradle assembleDebug
 ### `SDK location not found`
 
 表示 [platforms/android-app/local.properties](/C:/Users/USER/Focus%20Stacking/platforms/android-app/local.properties) 沒有設定好 `sdk.dir`。
+
+### `linker ... not found` 或找不到 `aarch64-linux-android26-clang`
+
+表示 NDK 沒裝，或版本和 `ndkVersion` 不同。用 SDK Manager 安裝該版本，或改成你已安裝的版本。
+
+### `can't find crate for core`
+
+表示還沒執行 `rustup target add aarch64-linux-android`。
 
 ### `licenses not accepted`
 

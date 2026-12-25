@@ -29,6 +29,7 @@ import android.util.Base64
 import android.util.Log
 import android.util.Size
 import android.view.Surface
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -80,13 +81,7 @@ private const val CAPTURE_DEBUG_ROOT_DIR = "focus-stack-debug"
 private const val CAPTURE_DEBUG_JPEG_QUALITY = 95
 private const val PENDING_CAPTURE_ROOT_DIR = "focus-stack-pending"
 private const val STACK_WORKING_ROOT_DIR = "focus-stack-working"
-private const val STACK_WORKING_JPEG_QUALITY = 92
-private const val STACK_WORKING_MAX_EDGE_DEFAULT = 1280
-private const val STACK_WORKING_MAX_EDGE_MEDIUM = 1152
-private const val STACK_WORKING_MAX_EDGE_HIGH = 1080
-private const val STACK_WORKING_MAX_EDGE_EXTREME = 1024
 private const val ADAPTIVE_MAX_SUPPLEMENTAL_FRAMES = 4
-private const val ENABLE_SHARED_PYTHON_DIAGNOSTICS = false
 
 private enum class StabilizationMode {
     OFF,
@@ -644,6 +639,29 @@ class AndroidCameraController(
         request: NativeFocusSweepRequest,
         captureJob: CaptureJobSnapshot?,
     ): NativeCaptureStackResult {
+        // a dark screen stops the activity and with it the camera
+        keepScreenOn(true)
+        return try {
+            captureAndStack(request, captureJob)
+        } finally {
+            keepScreenOn(false)
+        }
+    }
+
+    private fun keepScreenOn(on: Boolean) {
+        mainHandler.post {
+            if (on) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    private fun captureAndStack(
+        request: NativeFocusSweepRequest,
+        captureJob: CaptureJobSnapshot?,
+    ): NativeCaptureStackResult {
         synchronized(operationLock) {
             val selectedId = selectedCameraId ?: throw IllegalStateException(
                 "尚未選取 Android 鏡頭。 / No Android camera is selected yet."
@@ -709,11 +727,10 @@ class AndroidCameraController(
 
             val startedAt = SystemClock.elapsedRealtime()
             val workingStackDirectory = prepareWorkingStackDirectory(diagnosticsSession)
-            val workingStackFiles = mutableListOf<File>()
             val fullResolutionStackFiles = mutableListOf<File>()
-            val rawStackFiles = mutableListOf<File?>()
+            val stackFromDng = request.stackFromDng && rawJpegCaptureSupported
+            val dngStackFiles = mutableListOf<File>()
             val capturedFocusPositions = mutableListOf<Float>()
-            val capturedFrameMetadata = mutableListOf<CapturedFrameMetadata>()
             var singleFrameResultBytes: ByteArray? = null
             var singleFrameResultWidth: Int? = null
             var singleFrameResultHeight: Int? = null
@@ -721,10 +738,6 @@ class AndroidCameraController(
                 appendCaptureDiagnosticsLog(
                     diagnosticsSession,
                     "Starting capture on camera=$selectedId with ${plannedFocusPositions.size} frame(s), focusRange=[${formatFocusDistance(plannedFocusPositions.first())}, ${formatFocusDistance(plannedFocusPositions.last())}], settleMs=$FOCUS_SETTLE_MS, stabilizationRequested=$enableStabilization stabilization=${stabilizationModeKey(currentAppliedStabilizationMode)} fallback=$currentStabilizationFallback, stillCapture=${captureTargetSize.width}x${captureTargetSize.height}, rawJpeg=$rawJpegCaptureSupported, saveMode=${captureOutputMode.wireValue}",
-                )
-                appendCaptureDiagnosticsLog(
-                    diagnosticsSession,
-                    "Working stack max edge resolved to ${resolveStackWorkingMaxEdge(request.captureCount)} for ${request.captureCount} frame(s).",
                 )
 
                 for ((index, focusDistance) in plannedFocusPositions.withIndex()) {
@@ -750,7 +763,6 @@ class AndroidCameraController(
                     captureJob?.stage = "capturing"
                     val capturedStill = captureStillBitmap(captureUseCase, focusDistance, sweepLock)
                     val capturedBitmap = capturedStill.bitmap
-                    capturedFrameMetadata += capturedStill.metadata
                     recordCapturedDiagnosticsFrame(
                         session = diagnosticsSession,
                         bitmap = capturedBitmap,
@@ -791,31 +803,13 @@ class AndroidCameraController(
                         "Saved full-resolution stack frame ${index + 1} to ${fullResolutionStackFile.name}",
                     )
                     fullResolutionStackFiles += fullResolutionStackFile
-                    rawStackFiles += pendingCaptureBundle?.capturedFrames
-                        ?.lastOrNull()
-                        ?.dngFileName
-                        ?.let { File(pendingCaptureBundle.rawFramesDir, it) }
                     capturedFocusPositions += capturedStill.metadata.actualFocusDiopters
-                    val stackReadyBitmap = prepareBitmapForStacking(capturedBitmap, request.captureCount)
-                    if (stackReadyBitmap !== capturedBitmap && !capturedBitmap.isRecycled) {
+                    if (!capturedBitmap.isRecycled) {
                         capturedBitmap.recycle()
                     }
-                    appendCaptureDiagnosticsLog(
-                        diagnosticsSession,
-                        "Prepared stack frame ${index + 1} at ${stackReadyBitmap.width}x${stackReadyBitmap.height}",
-                    )
-                    val workingStackFile = writeWorkingStackFrame(
-                        bitmap = stackReadyBitmap,
-                        outputDirectory = workingStackDirectory,
-                        frameIndex = index,
-                    )
-                    appendCaptureDiagnosticsLog(
-                        diagnosticsSession,
-                        "Saved working stack frame ${index + 1} to ${workingStackFile.name}",
-                    )
-                    workingStackFiles += workingStackFile
-                    if (!stackReadyBitmap.isRecycled) {
-                        stackReadyBitmap.recycle()
+                    if (stackFromDng) {
+                        preserveDngStackFrame(capturedStill.dngFile, workingStackDirectory, index)
+                            ?.let { file -> dngStackFiles += file }
                     }
                     capturedStill.jpegFile.delete()
                     capturedStill.dngFile?.delete()
@@ -827,9 +821,8 @@ class AndroidCameraController(
                     captureJob?.stage = "analyzing-focus-coverage"
                     captureJob?.progressPercent = CAPTURE_PROGRESS_MAX
                     val suggestions = runCatching {
-                        PythonFocusStacker.suggestSupplementalFocusPositions(
-                            context = appContext,
-                            frameFiles = workingStackFiles,
+                        FocusStackCore.suggestSupplementalFocusPositions(
+                            frameFiles = fullResolutionStackFiles,
                             focusPositions = capturedFocusPositions,
                             maxSupplemental = ADAPTIVE_MAX_SUPPLEMENTAL_FRAMES,
                         )
@@ -851,7 +844,7 @@ class AndroidCameraController(
                     )
 
                     for (focusDistance in suggestions) {
-                        val frameIndex = workingStackFiles.size
+                        val frameIndex = fullResolutionStackFiles.size
                         captureJob?.stage = "adaptive-capturing"
                         captureJob?.currentFrame = frameIndex + 1
                         val focusRequestSequence = captureResultSequence.get()
@@ -867,7 +860,6 @@ class AndroidCameraController(
                         )
                         val capturedStill = captureStillBitmap(captureUseCase, focusDistance, sweepLock)
                         val capturedBitmap = capturedStill.bitmap
-                        capturedFrameMetadata += capturedStill.metadata
                         recordCapturedDiagnosticsFrame(
                             session = diagnosticsSession,
                             bitmap = capturedBitmap,
@@ -887,22 +879,13 @@ class AndroidCameraController(
                             frameIndex = frameIndex,
                         )
                         fullResolutionStackFiles += fullResolutionStackFile
-                        rawStackFiles += pendingCaptureBundle?.capturedFrames
-                            ?.lastOrNull()
-                            ?.dngFileName
-                            ?.let { File(pendingCaptureBundle.rawFramesDir, it) }
                         capturedFocusPositions += capturedStill.metadata.actualFocusDiopters
-                        val stackReadyBitmap = prepareBitmapForStacking(capturedBitmap, request.captureCount)
-                        if (stackReadyBitmap !== capturedBitmap && !capturedBitmap.isRecycled) {
+                        if (!capturedBitmap.isRecycled) {
                             capturedBitmap.recycle()
                         }
-                        workingStackFiles += writeWorkingStackFrame(
-                            bitmap = stackReadyBitmap,
-                            outputDirectory = workingStackDirectory,
-                            frameIndex = frameIndex,
-                        )
-                        if (!stackReadyBitmap.isRecycled) {
-                            stackReadyBitmap.recycle()
+                        if (stackFromDng) {
+                            preserveDngStackFrame(capturedStill.dngFile, workingStackDirectory, frameIndex)
+                                ?.let { file -> dngStackFiles += file }
                         }
                         capturedStill.jpegFile.delete()
                         capturedStill.dngFile?.delete()
@@ -914,8 +897,8 @@ class AndroidCameraController(
                 }
 
                 captureJob?.stage = "stacking"
-                captureJob?.currentFrame = workingStackFiles.size
-                captureJob?.completedFrames = workingStackFiles.size
+                captureJob?.currentFrame = fullResolutionStackFiles.size
+                captureJob?.completedFrames = fullResolutionStackFiles.size
                 captureJob?.progressPercent = STACKING_PROGRESS_START
                 val stackedBytes = if (request.captureCount == 1) {
                     captureJob?.progressPercent = STACKING_PROGRESS_END
@@ -923,39 +906,37 @@ class AndroidCameraController(
                         "單張拍攝結果遺失。 / The single-frame capture result is missing."
                     )
                 } else {
-                    val pythonDiagnosticsDirectory = if (ENABLE_SHARED_PYTHON_DIAGNOSTICS) {
-                        diagnosticsSession?.outputDir?.resolve("python-backend")?.apply {
-                            mkdirs()
-                        }
-                    } else {
-                        null
-                    }
                     appendCaptureDiagnosticsLog(
                         diagnosticsSession,
-                        "Starting shared Python backend with ${workingStackFiles.size} working and ${fullResolutionStackFiles.size} full-resolution frame file(s).",
+                        "Starting the stacking core with ${fullResolutionStackFiles.size} full-resolution frame file(s).",
                     )
-                    runCatching {
-                        PythonFocusStacker.stackFilesToJpeg(
-                            context = appContext,
-                            frameFiles = workingStackFiles,
-                            fullResolutionFrameFiles = fullResolutionStackFiles,
+                    val stackFrames = { files: List<File> ->
+                        FocusStackCore.stackFilesToJpeg(
+                            frameFiles = files,
                             focusPositions = capturedFocusPositions,
-                            frameMetadata = capturedFrameMetadata,
-                            rawFrameFiles = rawStackFiles,
-                            initialFrameCount = plannedFocusPositions.size,
                             stackingMode = request.stackingMode,
-                            diagnosticsOutputDir = pythonDiagnosticsDirectory,
+                            cacheDirectory = appContext.cacheDir,
                             onProgress = { stackingPercent ->
                                 captureJob?.progressPercent = stackingPhaseProgress(stackingPercent)
                             },
-                            onLog = { stackerMessage ->
-                                appendCaptureDiagnosticsLog(
-                                    diagnosticsSession,
-                                    "python: $stackerMessage",
-                                )
+                            onLog = { message ->
+                                appendCaptureDiagnosticsLog(diagnosticsSession, "core: $message")
                             },
                         )
-                    }.getOrElse { error ->
+                    }
+                    // the JPEG photos of the same exposures are the way out if a DNG cannot be read
+                    val fromDng = if (stackFromDng && dngStackFiles.size == fullResolutionStackFiles.size) {
+                        appendCaptureDiagnosticsLog(diagnosticsSession, "Stacking the DNG frames.")
+                        runCatching { stackFrames(dngStackFiles) }.onFailure { error ->
+                            appendCaptureDiagnosticsLog(
+                                diagnosticsSession,
+                                "The DNG frames could not be stacked, using the JPEG frames: ${error.message ?: error::class.java.simpleName}",
+                            )
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                    fromDng ?: runCatching { stackFrames(fullResolutionStackFiles) }.getOrElse { error ->
                         throw IllegalStateException(
                             "影像合成失敗，請減少拍照張數或縮小焦距範圍後再試。 / Focus stacking failed. Try fewer frames or a narrower focus range.",
                             error,
@@ -964,6 +945,7 @@ class AndroidCameraController(
                 }
                 val processingMs = SystemClock.elapsedRealtime() - startedAt
                 saveCaptureDiagnosticsStackedResult(diagnosticsSession, stackedBytes)
+                orderPendingFramesByFocus(pendingCaptureBundle)
                 savePendingCaptureBundleResult(
                     bundle = pendingCaptureBundle,
                     stackedBytes = stackedBytes,
@@ -1614,6 +1596,44 @@ class AndroidCameraController(
         return outputFile
     }
 
+    /**
+     * Supplemental frames are taken last. The saved files are numbered by their focus, so that the
+     * series can be stacked again on a computer in the right order.
+     */
+    private fun orderPendingFramesByFocus(bundle: PendingCaptureBundle?) {
+        val frames = bundle?.capturedFrames ?: return
+        val distances = frames.map { frame -> frame.focusDistance }
+        if (distances == distances.sorted() || distances == distances.sortedDescending()) {
+            return
+        }
+        val ordered = if (distances.first() <= distances[1]) {
+            frames.sortedBy { frame -> frame.focusDistance }
+        } else {
+            frames.sortedByDescending { frame -> frame.focusDistance }
+        }
+        val move = { from: String, to: String ->
+            check(File(bundle.rawFramesDir, from).renameTo(File(bundle.rawFramesDir, to))) {
+                "Unable to rename the captured frame $from."
+            }
+        }
+        // through other names first, because the new ones are still in use
+        ordered.forEach { frame ->
+            listOfNotNull(frame.fileName, frame.dngFileName).forEach { name -> move(name, "moving_$name") }
+        }
+        val renamed = ordered.mapIndexed { index, frame ->
+            val stem = "frame_${(index + 1).toString().padStart(2, '0')}"
+            move("moving_${frame.fileName}", "$stem.jpg")
+            frame.dngFileName?.let { name -> move("moving_$name", "$stem.dng") }
+            frame.copy(
+                index = index,
+                fileName = "$stem.jpg",
+                dngFileName = frame.dngFileName?.let { "$stem.dng" },
+            )
+        }
+        frames.clear()
+        frames.addAll(renamed)
+    }
+
     private fun preserveNativeJpegStackFrame(
         sourceFile: File,
         outputDirectory: File,
@@ -1843,7 +1863,6 @@ class AndroidCameraController(
             .put("capturedFrames", capturedFramesJson)
             .put("capturedFrameCount", session.capturedFrames.size)
             .put("focusSettleMs", FOCUS_SETTLE_MS)
-            .put("workingStackMaxEdge", resolveStackWorkingMaxEdge(session.request.captureCount))
             .put("captureWidth", session.captureTargetSize.width)
             .put("captureHeight", session.captureTargetSize.height)
             .put("stabilizationMode", stabilizationModeKey(currentAppliedStabilizationMode))
@@ -1917,56 +1936,25 @@ class AndroidCameraController(
         }
     }
 
+    private fun preserveDngStackFrame(
+        sourceFile: File?,
+        outputDirectory: File,
+        frameIndex: Int,
+    ): File? {
+        val source = sourceFile?.takeIf { file -> file.exists() } ?: return null
+        val outputFile = File(outputDirectory, "full_${(frameIndex + 1).toString().padStart(2, '0')}.dng")
+        // both are in the cache, so nothing has to be copied
+        if (!source.renameTo(outputFile)) {
+            source.copyTo(outputFile, overwrite = true)
+        }
+        return outputFile
+    }
+
     private fun writeTextFile(
         file: File,
         contents: String,
     ) {
         file.writeText(contents)
-    }
-
-    private fun prepareBitmapForStacking(
-        bitmap: Bitmap,
-        captureCount: Int,
-    ): Bitmap {
-        val maxEdge = resolveStackWorkingMaxEdge(captureCount)
-        val resizedBitmap = resizeBitmapToMaxEdge(bitmap, maxEdge)
-        val normalizedBitmap = ensureArgb8888Bitmap(resizedBitmap)
-        if (normalizedBitmap !== resizedBitmap && resizedBitmap !== bitmap && !resizedBitmap.isRecycled) {
-            resizedBitmap.recycle()
-        }
-        return normalizedBitmap
-    }
-
-    private fun resolveStackWorkingMaxEdge(captureCount: Int): Int {
-        return when {
-            captureCount >= 48 -> STACK_WORKING_MAX_EDGE_EXTREME
-            captureCount >= 32 -> STACK_WORKING_MAX_EDGE_HIGH
-            captureCount >= 21 -> STACK_WORKING_MAX_EDGE_MEDIUM
-            else -> STACK_WORKING_MAX_EDGE_DEFAULT
-        }
-    }
-
-    private fun resizeBitmapToMaxEdge(
-        bitmap: Bitmap,
-        maxEdge: Int,
-    ): Bitmap {
-        val longestEdge = maxOf(bitmap.width, bitmap.height)
-        if (longestEdge <= maxEdge) {
-            return bitmap
-        }
-
-        val scale = maxEdge.toFloat() / longestEdge.toFloat()
-        val targetWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val targetHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-    }
-
-    private fun ensureArgb8888Bitmap(bitmap: Bitmap): Bitmap {
-        if (bitmap.config == Bitmap.Config.ARGB_8888) {
-            return bitmap
-        }
-
-        return bitmap.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     private fun prepareWorkingStackDirectory(
@@ -1980,20 +1968,6 @@ class AndroidCameraController(
             }
             mkdirs()
         }
-    }
-
-    private fun writeWorkingStackFrame(
-        bitmap: Bitmap,
-        outputDirectory: File,
-        frameIndex: Int,
-    ): File {
-        val outputFile = File(outputDirectory, "stack_input_${(frameIndex + 1).toString().padStart(2, '0')}.jpg")
-        saveBitmapJpeg(
-            bitmap = bitmap,
-            file = outputFile,
-            jpegQuality = STACK_WORKING_JPEG_QUALITY,
-        )
-        return outputFile
     }
 
     private fun writeHighResolutionStackFrame(
@@ -2048,6 +2022,7 @@ class AndroidCameraController(
                 "capabilities",
                 JSONObject()
                     .put("rawBurst", true)
+                    .put("dngStack", rawJpegCaptureSupported)
                     .put("stabilization", focus.optBoolean("stabilizationSupported", false)),
             )
     }
@@ -3004,6 +2979,7 @@ private data class NativeFocusSweepRequest(
     val stackingMode: String,
     val captureOutputMode: CaptureOutputMode,
     val enableStabilization: Boolean,
+    val stackFromDng: Boolean,
 ) {
     companion object {
         fun fromJson(payloadJson: String): NativeFocusSweepRequest {
@@ -3024,6 +3000,7 @@ private data class NativeFocusSweepRequest(
                 stackingMode = stackingMode,
                 captureOutputMode = captureOutputMode,
                 enableStabilization = enableStabilization,
+                stackFromDng = payload.optString("stackSource", "jpeg") == "dng",
             )
         }
     }

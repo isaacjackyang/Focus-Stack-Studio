@@ -34,6 +34,7 @@ const captureCountSlider = document.getElementById("captureCountSlider");
 const captureCountValue = document.getElementById("captureCountValue");
 const stackingModeSelect = document.getElementById("stackingModeSelect");
 const captureOutputSelect = document.getElementById("captureOutputSelect");
+const stackSourceSelect = document.getElementById("stackSourceSelect");
 const stabilizationEnabledCheckbox = document.getElementById("stabilizationEnabledCheckbox");
 const cameraSelect = document.getElementById("cameraSelect");
 const refreshCamerasButton = document.getElementById("refreshCamerasButton");
@@ -59,6 +60,8 @@ const readinessText = document.getElementById("readinessText");
 const platformCapabilityChip = document.getElementById("platformCapabilityChip");
 const focusCapabilityChip = document.getElementById("focusCapabilityChip");
 const rawOutputRow = document.getElementById("rawOutputRow");
+const stackSourceRow = document.getElementById("stackSourceRow");
+const stackSourceCapabilityNote = document.getElementById("stackSourceCapabilityNote");
 const rawOutputCapabilityNote = document.getElementById("rawOutputCapabilityNote");
 const stabilizationRow = document.getElementById("stabilizationRow");
 const stabilizationCapabilityNote = document.getElementById("stabilizationCapabilityNote");
@@ -113,6 +116,7 @@ async function bootstrap() {
   captureCountSlider.addEventListener("input", handleCaptureSettingsChange);
   stackingModeSelect.addEventListener("change", handleCaptureSettingsChange);
   captureOutputSelect.addEventListener("change", handleCaptureSettingsChange);
+  stackSourceSelect.addEventListener("change", handleCaptureSettingsChange);
   stabilizationEnabledCheckbox.addEventListener("change", handleCaptureSettingsChange);
   focusStartSlider.addEventListener("input", () => handleFocusRangeInput("start"));
   focusEndSlider.addEventListener("input", () => handleFocusRangeInput("end"));
@@ -167,6 +171,7 @@ function getCaptureCapabilities() {
     rawBurst: typeof declaredCapabilities.rawBurst === "boolean"
       ? declaredCapabilities.rawBurst
       : androidCapture,
+    dngStack: declaredCapabilities.dngStack === true,
     stabilization: typeof declaredCapabilities.stabilization === "boolean"
       ? declaredCapabilities.stabilization
       : androidCapture && Boolean(cameraStatus?.focus?.stabilizationSupported),
@@ -187,6 +192,14 @@ function syncCapabilityControls() {
   rawOutputCapabilityNote.textContent = capabilities.rawBurst
     ? bi("可保留合成結果與本次 Raw 連拍資料。", "The result and this sweep's raw burst can both be retained.")
     : bi("桌面相機目前只支援合成結果；Raw 連拍選項已停用。", "Desktop capture currently supports the stacked result only; raw burst is disabled.");
+
+  if (!capabilities.dngStack) {
+    stackSourceSelect.value = "jpeg";
+  }
+  stackSourceRow.classList.toggle("is-unsupported", !capabilities.dngStack);
+  stackSourceCapabilityNote.textContent = capabilities.dngStack
+    ? bi("DNG 沒有手機的銳化與降噪，細節較真實，但顏色較平實，合成也較久。", "DNG has none of the phone's sharpening and noise reduction: truer detail, plainer colors, and slower stacking.")
+    : bi("目前平台或鏡頭不提供 DNG，會使用 JPEG 合成。", "This platform or lens provides no DNG, so JPEG frames are stacked.");
 
   if (!capabilities.stabilization) {
     stabilizationEnabledCheckbox.checked = false;
@@ -328,6 +341,10 @@ function getSelectedStackingModeSummary() {
 
 function getSelectedCaptureOutputMode() {
   return captureOutputSelect.value === "stack-and-raw" ? "stack-and-raw" : "stack-only";
+}
+
+function getSelectedStackSource() {
+  return stackSourceSelect.value === "dng" ? "dng" : "jpeg";
 }
 
 function getSelectedCaptureOutputSummary() {
@@ -645,6 +662,7 @@ async function handleCapture() {
     endFocusRatio: focusRange.endRatio,
     stackingMode: getSelectedStackingMode(),
     captureOutputMode: getSelectedCaptureOutputMode(),
+    stackSource: getSelectedStackSource(),
     enableStabilization: getCaptureStabilizationEnabled(),
     helperSummaryZh: `會依你目前設定的焦距區段，從 ${focusRange.startPercent}% 掃到 ${focusRange.endPercent}%，共拍攝 ${getSelectedCaptureCount()} 張。`,
     helperSummaryEn: `The current focus range will sweep from ${focusRange.startPercent}% to ${focusRange.endPercent}% across ${getSelectedCaptureCount()} frame(s).`,
@@ -669,6 +687,7 @@ function buildAutoCapturePlan() {
     endFocusRatio: 1,
     stackingMode: getSelectedStackingMode(),
     captureOutputMode: getSelectedCaptureOutputMode(),
+    stackSource: getSelectedStackSource(),
     enableStabilization: getCaptureStabilizationEnabled(),
     helperSummaryZh: rationale.zh,
     helperSummaryEn: rationale.en,
@@ -1141,6 +1160,7 @@ async function runCapturePlan(plan) {
           captureCount: resolvedPlan.captureCount,
           stackingMode: resolvedPlan.stackingMode,
           captureOutputMode: resolvedPlan.captureOutputMode,
+          stackSource: resolvedPlan.stackSource,
           enableStabilization: resolvedPlan.enableStabilization,
           startFocusRatio: resolvedPlan.startFocusRatio,
           endFocusRatio: resolvedPlan.endFocusRatio,
@@ -1151,6 +1171,7 @@ async function runCapturePlan(plan) {
         captureCount: resolvedPlan.captureCount,
         stackingMode: resolvedPlan.stackingMode,
         captureOutputMode: resolvedPlan.captureOutputMode,
+        stackSource: resolvedPlan.stackSource,
         enableStabilization: resolvedPlan.enableStabilization,
         startFocusRatio: resolvedPlan.startFocusRatio,
         endFocusRatio: resolvedPlan.endFocusRatio,
@@ -1344,6 +1365,7 @@ function syncUiState() {
   captureCountSlider.disabled = isBusy || hasResult;
   stackingModeSelect.disabled = isBusy || hasResult;
   captureOutputSelect.disabled = isBusy || hasResult || !capabilities.rawBurst;
+  stackSourceSelect.disabled = isBusy || hasResult || !capabilities.dngStack;
   stabilizationEnabledCheckbox.disabled = isBusy || hasResult || !capabilities.stabilization;
   focusStartSlider.disabled = isBusy || hasResult;
   focusEndSlider.disabled = isBusy || hasResult;

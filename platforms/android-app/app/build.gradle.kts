@@ -1,15 +1,16 @@
 import org.gradle.api.tasks.Sync
+import org.gradle.internal.os.OperatingSystem
 
 plugins {
     id("com.android.application")
-    id("com.chaquo.python")
     id("org.jetbrains.kotlin.android")
 }
 
 val sharedWebDir = rootProject.projectDir.resolve("../../web").normalize()
 val generatedWebAssetsDir = layout.buildDirectory.dir("generated/focusstack-web-assets")
-val sharedPythonBackendDir = rootProject.projectDir.resolve("../..").normalize()
-val generatedPythonBackendDir = layout.buildDirectory.dir("generated/focusstack-python-backend")
+val rustDir = rootProject.projectDir.resolve("../../rust").normalize()
+val generatedRustLibsDir = layout.buildDirectory.dir("generated/focusstack-jni")
+val oldestAndroid = 26
 
 val syncWebAssets by tasks.registering(Sync::class) {
     into(generatedWebAssetsDir)
@@ -28,21 +29,50 @@ val syncWebAssets by tasks.registering(Sync::class) {
     }
 }
 
-val syncPythonBackendSources by tasks.registering(Sync::class) {
-    into(generatedPythonBackendDir)
+// The stacking core is compiled with the Rust toolchain (rustup target add aarch64-linux-android)
+// and the linker of the Android NDK. Cargo itself knows what has changed.
+val buildRustCore by tasks.registering(Exec::class) {
+    val windows = OperatingSystem.current().isWindows
+    val system = when {
+        windows -> "windows-x86_64"
+        OperatingSystem.current().isMacOsX -> "darwin-x86_64"
+        else -> "linux-x86_64"
+    }
+    val ending = if (windows) ".cmd" else ""
+    val installed = File(System.getProperty("user.home"), ".cargo/bin/cargo" + if (windows) ".exe" else "")
 
-    from(sharedPythonBackendDir) {
-        include("focus_stacking.py")
+    outputs.upToDateWhen { false }
+    workingDir = rustDir
+    doFirst {
+        val linker = android.ndkDirectory.resolve(
+            "toolchains/llvm/prebuilt/$system/bin/aarch64-linux-android$oldestAndroid-clang$ending",
+        )
+        environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", linker.path)
+    }
+    commandLine(
+        if (installed.exists()) installed.path else "cargo",
+        "build", "--release", "--locked",
+        "--package", "focus-stack-android",
+        "--target", "aarch64-linux-android",
+    )
+}
+
+val syncRustCore by tasks.registering(Sync::class) {
+    dependsOn(buildRustCore)
+    into(generatedRustLibsDir)
+    from(rustDir.resolve("target/aarch64-linux-android/release/libfocus_stack_android.so")) {
+        into("arm64-v8a")
     }
 }
 
 android {
     namespace = "com.focusstack.studio"
     compileSdk = 35
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.focusstack.studio"
-        minSdk = 26
+        minSdk = oldestAndroid
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
@@ -79,33 +109,13 @@ android {
 
     sourceSets.named("main") {
         assets.srcDir(generatedWebAssetsDir)
-    }
-}
-
-chaquopy {
-    defaultConfig {
-        version = "3.10"
-        buildPython("C:/Users/USER/AppData/Local/Programs/Python/Python310/python.exe")
-        pip {
-            install("numpy")
-            install("opencv-python-headless")
-        }
-    }
-
-    sourceSets {
-        getByName("main") {
-            srcDir(generatedPythonBackendDir)
-        }
+        jniLibs.srcDir(generatedRustLibsDir)
     }
 }
 
 tasks.named("preBuild").configure {
     dependsOn(syncWebAssets)
-    dependsOn(syncPythonBackendSources)
-}
-
-tasks.matching { it.name.contains("PythonSources") }.configureEach {
-    dependsOn(syncPythonBackendSources)
+    dependsOn(syncRustCore)
 }
 
 dependencies {

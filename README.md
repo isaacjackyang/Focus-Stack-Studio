@@ -8,6 +8,10 @@
 - 完成後直接顯示成品並可儲存 JPEG
 - 相機層已抽象化，為未來 Android bridge 保留相同介面契約
 
+## Rust 原生版
+
+[rust/](rust/) 是用 Rust 重寫的桌面版：單一 exe、原生視窗、全新的合成演算法與 16-bit 輸出。建置與使用方式見 [rust/README.md](rust/README.md)。Android App 使用同一套 Rust 核心。以下說明的是 Python 版。
+
 ## 安裝
 
 ```powershell
@@ -36,7 +40,7 @@ python app.py
 
 ## 目前合成演算法詳解
 
-桌面版、上傳圖片與 Android App 共用同一個 Python stacker，實作在 [focus_stacking.py](/C:/Users/USER/Focus%20Stacking/focus_stacking.py)。Android 只把全解析度精修改成逐張、重疊分塊的串流資料流，清晰區、呼吸效應補償與融合規則仍來自同一份核心。現在 UI 內有兩種模式：
+Python 桌面版與上傳圖片共用同一個 stacker，實作在 [focus_stacking.py](focus_stacking.py)。Android App 已改用 [Rust 核心](rust/README.md)，本節不適用。現在 UI 內有兩種模式：
 
 - 模式 A：平衡融合。這是目前的預設模式，會優先壓鬼影、陰影邊、背景髒訊和黑點。
 - 模式 B：清晰優先。只抓每張圖真正最清楚的區域來覆蓋，未被選中的地方直接保留單一底圖，不走完整多頻帶融合。
@@ -88,7 +92,7 @@ python app.py
 ### 三階段高畫質管線（模式 A）
 
 1. RAW/DNG、自適應補拍與全解析度 Top-K
-   - Android 使用 CameraX 1.5 查詢目前實體鏡頭是否支援 `OUTPUT_FORMAT_RAW_JPEG`。支援時每個焦點同步輸出原生 JPEG 與 DNG；`stack-and-raw` 會把 DNG 一起保存。手機內建 OpenCV 無法保證解碼每一款廠商 DNG，因此目前合成採用同次曝光的原生 JPEG，DNG 保留給後續 RAW 工作流，不會把不可靠的 Bayer 解碼混進成品。
+   - （Android 部分是改用 Rust 核心之前的設計）Android 使用 CameraX 1.5 查詢目前實體鏡頭是否支援 `OUTPUT_FORMAT_RAW_JPEG`。支援時每個焦點同步輸出原生 JPEG 與 DNG；`stack-and-raw` 會把 DNG 一起保存。手機內建 OpenCV 無法保證解碼每一款廠商 DNG，因此目前合成採用同次曝光的原生 JPEG，DNG 保留給後續 RAW 工作流，不會把不可靠的 Bayer 解碼混進成品。
    - 全解析度來源直接保留 CameraX 原生 JPEG，不再經過 `JPEG -> Bitmap -> JPEG` 二次壓縮。
    - 首輪拍攝後會用共用 focus measure 檢查相鄰焦平面的覆蓋重疊；若存在清晰度缺口，會在兩個 diopter 中點最多補拍 4 張。
    - 工作解析度只負責估計候選。全解析度串流階段會保留每個像素排名前三的來源；高信心區由 Top-1 單幀接管，只有高不確定區允許 Top-K 重新競爭，因此不靠多幀平均製造假銳利。
@@ -347,16 +351,14 @@ Android App 已經可以直接拍攝並在手機本機完成全解析度堆疊�
 - HTML/JS 端已能切換 provider
 - Android `platforms/android-app` 使用 WebView + CameraX/Camera2
 - `window.FocusStackAndroid` bridge 已接上錯誤封裝與鏡頭列表/切換/狀態回傳
-- Android `captureStack()` 已接上手動焦距步進、多張拍攝與共用 Python 核心，不再使用另一套簡化 stacker
+- Android `captureStack()` 已接上手動焦距步進、多張拍攝與 Rust 合成核心，與 Rust 桌面版相同，不含 Python
 - Android 鏡頭若透過公開 Camera2 能力回報支援防手震，會預設優先開啟 OIS，否則退到 preview / electronic stabilization
 - Android 鏡頭列表現在會附帶焦段、最近對焦距離與「長焦微距候選」標示，方便在 Xperia 1 VI 這類機型挑到對的鏡頭
-- Android 端以 schema v3 manifest 傳遞每幀工作圖、原生 JPEG、DNG、physical camera ID、焦段、實際 diopter、crop、intrinsics、distortion、pose、曝光、ISO、AWB 與 sensor timestamp，不再依賴容易錯位的平行路徑陣列
 - focus sweep 開始前會固定 physical camera、zoom/crop、AE/AWB；每張只在 `LENS_STATE_STATIONARY` 且實測 focus distance 到位後拍攝，偵測到鏡頭或 crop/焦段切換會立即中止該組
 - 支援的鏡頭會同步拍攝 DNG + 原生 JPEG；不支援 RAW 的鏡頭會安全退回原生 JPEG，不影響疊圖
-- 手機先以工作解析度執行 Focus Volume、焦距標定、ECC affine、縮放 / 飄移與局部 flow，再逐張讀取原始照片做全解析度 Top-K 接管
-- 全解析度階段以帶 halo 的 tile 處理，遮罩與座標都使用全圖座標，因此不會在 tile 邊界重新判斷或產生硬接縫
-- 合成暫存使用磁碟映射，避免把整批 12MP 原圖與多組 float 陣列同時留在記憶體
-- 進度會依讀圖、對齊、清晰區、原圖合成、接管、增強與 JPEG 輸出持續更新
+- 預設合成全解析度原生 JPEG，支援 RAW 的鏡頭可改用 DNG 合成，逐張讀取；手機記憶體不足時才自動縮小，並寫進診斷紀錄
+- 首輪拍攝後會找出對焦間隔太寬的位置，最多補拍 4 張
+- 進度會依對齊、對焦分布與融合持續更新
 
 Android 專案說明可看 [platforms/android-app/README.md](/C:/Users/USER/Focus%20Stacking/platforms/android-app/README.md)。
 
